@@ -1,0 +1,43 @@
+name: Sync from Forgejo
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout GitHub repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull from Forgejo
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add forgejo https://git.nya.shirkneko.top:20003/shirkneko/SukiSU.git
+          git -c http.sslVerify=false fetch forgejo '+refs/heads/*:refs/remotes/forgejo/*' --tags
+
+          git branch -r
+
+          for branch in $(git branch -r | grep 'forgejo/' | sed 's/.*forgejo\///'); do
+            # 跳过 main，避免覆盖你当前分支里的 sync.yml
+            if [ "${branch}" = "main" ]; then
+              continue
+            fi
+
+            git checkout -B "sync-${branch}" "refs/remotes/forgejo/${branch}"
+            if [ -d ".github/workflows" ]; then
+              git rm -rf .github/workflows
+              git commit -m "Strip workflows before sync"
+            fi
+            git push origin --force "sync-${branch}:refs/heads/${branch}"
+          done
