@@ -323,19 +323,31 @@ static __always_inline bool ksu_hide_match_context(const char *scontext,
 #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 4, 0) && defined(KSU_COMPAT_HAS_SELINUX_STATE)
 static __nocfi int sh_security_context_to_sid_core(struct selinux_state *state, const char *scontext, u32 scontext_len, u32 *sid, u32 def_sid, gfp_t gfp_flags, int force)
 {
-	bool hidden = ksu_hide_match_context(scontext, scontext_len);
-	int ret = ((typeof (sh_security_context_to_sid_core) *)security_context_to_sid_core_fn)(state, scontext, scontext_len, sid, def_sid, gfp_flags, force);
+	void *orig = READ_ONCE(security_context_to_sid_core_fn);
+	int ret;
+
+	if (unlikely(!orig))
+		return -EINVAL;
+	ret = ((typeof (sh_security_context_to_sid_core) *)orig)(state, scontext, scontext_len, sid, def_sid, gfp_flags, force);
 
 	/* Keep the hide guaranteed if a device policy defines the poison name. */
-	return hidden ? -EINVAL : ret;
+	if (!ret && ksu_hide_match_context(scontext, scontext_len))
+		return -EINVAL;
+	return ret;
 }
 #else
 static __nocfi int sh_security_context_to_sid_core(const char *scontext, u32 scontext_len, u32 *sid, u32 def_sid, gfp_t gfp_flags, int force)
 {
-	bool hidden = ksu_hide_match_context(scontext, scontext_len);
-	int ret = ((typeof (sh_security_context_to_sid_core) *)security_context_to_sid_core_fn)(scontext, scontext_len, sid, def_sid, gfp_flags, force);
+	void *orig = READ_ONCE(security_context_to_sid_core_fn);
+	int ret;
 
-	return hidden ? -EINVAL : ret;
+	if (unlikely(!orig))
+		return -EINVAL;
+	ret = ((typeof (sh_security_context_to_sid_core) *)orig)(scontext, scontext_len, sid, def_sid, gfp_flags, force);
+
+	if (!ret && ksu_hide_match_context(scontext, scontext_len))
+		return -EINVAL;
+	return ret;
 }
 #endif
 
@@ -350,31 +362,40 @@ static void *security_context_to_sid_fn __read_mostly = nullptr;
 #define SECURITY_CONTEXT_TO_SID_sstate	struct selinux_state *state, const char *scontext, u32 scontext_len, u32 *sid, gfp_t gfp
 __overloaded static int sh_security_context_to_sstate(SECURITY_CONTEXT_TO_SID_sstate)
 {
-	bool hidden = ksu_hide_match_context(scontext, scontext_len);
-	if (unlikely(!security_context_to_sid_fn))
+	void *orig = READ_ONCE(security_context_to_sid_fn);
+	int ret;
+	if (unlikely(!orig))
 		return -EINVAL;
-	int ret = ((typeof(sh_security_context_to_sstate) *)(void *)security_context_to_sid_fn)(state, scontext, scontext_len, sid, gfp);
-	return hidden ? -EINVAL : ret;
+	ret = ((typeof(sh_security_context_to_sstate) *)(void *)orig)(state, scontext, scontext_len, sid, gfp);
+	if (!ret && ksu_hide_match_context(scontext, scontext_len))
+		return -EINVAL;
+	return ret;
 }
 
 #define SECURITY_CONTEXT_TO_SID_gfp	const char *scontext, u32 scontext_len, u32 *sid, gfp_t gfp
 __overloaded static int sh_security_context_to_sid_gfp(SECURITY_CONTEXT_TO_SID_gfp)
 {
-	bool hidden = ksu_hide_match_context(scontext, scontext_len);
-	if (unlikely(!security_context_to_sid_fn))
+	void *orig = READ_ONCE(security_context_to_sid_fn);
+	int ret;
+	if (unlikely(!orig))
 		return -EINVAL;
-	int ret = ((typeof(sh_security_context_to_sid_gfp) *)(void *)security_context_to_sid_fn)(scontext, scontext_len, sid, gfp);
-	return hidden ? -EINVAL : ret;
+	ret = ((typeof(sh_security_context_to_sid_gfp) *)(void *)orig)(scontext, scontext_len, sid, gfp);
+	if (!ret && ksu_hide_match_context(scontext, scontext_len))
+		return -EINVAL;
+	return ret;
 }
 
 #define SECURITY_CONTEXT_TO_SID_legacy	const char *scontext, u32 scontext_len, u32 *sid
 __overloaded static int sh_security_context_to_sid_legacy(SECURITY_CONTEXT_TO_SID_legacy)
 {
-	bool hidden = ksu_hide_match_context(scontext, scontext_len);
-	if (unlikely(!security_context_to_sid_fn))
+	void *orig = READ_ONCE(security_context_to_sid_fn);
+	int ret;
+	if (unlikely(!orig))
 		return -EINVAL;
-	int ret = ((typeof(sh_security_context_to_sid_legacy) *)(void *)security_context_to_sid_fn)(scontext, scontext_len, sid);
-	return hidden ? -EINVAL : ret;
+	ret = ((typeof(sh_security_context_to_sid_legacy) *)(void *)orig)(scontext, scontext_len, sid);
+	if (!ret && ksu_hide_match_context(scontext, scontext_len))
+		return -EINVAL;
+	return ret;
 }
 
 #define sh_security_context_to_sid_overloaded _Generic(					\
