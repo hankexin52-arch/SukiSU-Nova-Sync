@@ -61,13 +61,16 @@ __attribute__((used)) struct page *sh_selinux_kernel_status_page(void)
 	return ksu_fake_status_page;
 
 orig_page:
-	if (unlikely(!sh_selinux_status_page_fn))
-		return nullptr;
+	{
+		ksu_selinux_status_page_fn orig = READ_ONCE(sh_selinux_status_page_fn);
+		if (unlikely(!orig))
+			return nullptr;
 #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 4, 0) && defined(KSU_COMPAT_HAS_SELINUX_STATE)
-	return sh_selinux_status_page_fn(state);
+		return orig(state);
 #else
-	return sh_selinux_status_page_fn();
+		return orig();
 #endif
+	}
 }
 
 static void patch_branch_sel_open_handle_status(void)
@@ -77,7 +80,8 @@ static void patch_branch_sel_open_handle_status(void)
 	if (!symbol_addr || !target_callsite)
 		goto hook_classic;
 
-	sh_selinux_status_page_fn = (ksu_selinux_status_page_fn)symbol_addr;
+	if (!READ_ONCE(sh_selinux_status_page_fn))
+		WRITE_ONCE(sh_selinux_status_page_fn, (ksu_selinux_status_page_fn)symbol_addr);
 
 	int ret = patch_arm64_branches_trampolined(target_callsite, symbol_addr, (uintptr_t)&sh_selinux_kernel_status_page);
 	pr_info("selinux_hide: hook_site: sel_open_handle_status->selinux_kernel_status_page ret: %d \n", ret);
@@ -184,9 +188,12 @@ static void (*security_compute_av_user_fn)(struct selinux_state *state, u32 ssid
 
 static void sh_security_compute_av_user(struct selinux_state *state, u32 ssid, u32 tsid, u16 tclass, struct av_decision *avd)
 {
-	if (unlikely(!security_compute_av_user_fn))
+	void (*orig)(struct selinux_state *state, u32 ssid, u32 tsid, u16 tclass, struct av_decision *avd) =
+		READ_ONCE(security_compute_av_user_fn);
+
+	if (unlikely(!orig))
 		return;
-	security_compute_av_user_fn(state, ssid, tsid, tclass, avd);
+	orig(state, ssid, tsid, tclass, avd);
 	sh_swap_seqno(avd);
 }
 #else
@@ -195,9 +202,12 @@ static void (*security_compute_av_user_fn)(u32 ssid, u32 tsid, u16 tclass,
 
 static void sh_security_compute_av_user(u32 ssid, u32 tsid, u16 tclass, struct av_decision *avd)
 {
-	if (unlikely(!security_compute_av_user_fn))
+	void (*orig)(u32 ssid, u32 tsid, u16 tclass, struct av_decision *avd) =
+		READ_ONCE(security_compute_av_user_fn);
+
+	if (unlikely(!orig))
 		return;
-	security_compute_av_user_fn(ssid, tsid, tclass, avd);
+	orig(ssid, tsid, tclass, avd);
 	sh_swap_seqno(avd);
 }
 #endif
@@ -255,7 +265,8 @@ static void patch_branches_selinux_transaction_write(void)
 		goto hook_classic;
 	}
 
-	security_compute_av_user_fn = (typeof(security_compute_av_user_fn))symbol_addr;
+	if (!READ_ONCE(security_compute_av_user_fn))
+		WRITE_ONCE(security_compute_av_user_fn, (typeof(security_compute_av_user_fn))symbol_addr);
 
 	ret = patch_arm64_branches_trampolined(target_callsite, symbol_addr, (uintptr_t)&sh_security_compute_av_user);
 	pr_info("selinux_hide: hook_site: sel_write_access->security_compute_av_user ret: %d \n", ret);
