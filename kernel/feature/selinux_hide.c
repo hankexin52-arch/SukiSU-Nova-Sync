@@ -133,18 +133,18 @@ static __always_inline int ksu_hide_setxattr_inline(const char *name, void *valu
  * our own hook when the slot was already hooked, and only undo the save made
  * by this call if patching the slot fails.
  */
-static nodiscard int ksu_hook_selinux_callback(uintptr_t slot_addr, const void *hook, void **orig)
+nodiscard static int ksu_hook_selinux_callback(uintptr_t slot_addr, const void *hook, void **orig)
 {
-	void *current = READ_ONCE(*(void **)slot_addr);
+	void *cur = READ_ONCE(*(void **)slot_addr);
 	bool saved_orig;
 	int ret;
 
-	if (current == hook)
+	if (cur == hook)
 		return 0;
 
 	saved_orig = !READ_ONCE(*orig);
 	if (saved_orig)
-		WRITE_ONCE(*orig, current);
+		WRITE_ONCE(*orig, cur);
 
 	ret = patch_ro_slot(slot_addr, (uintptr_t)hook);
 	if (ret && saved_orig)
